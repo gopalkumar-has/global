@@ -1,6 +1,7 @@
 const cron = require('node-cron');
 const User = require('../models/User');
 const PackageActivation = require('../models/PackageActivation');
+const AutoCompoundV2 = require('../models/AutoCompoundV2');
 const Transaction = require('../models/Transaction');
 
 // Only primary PM2 instance runs this cron
@@ -185,14 +186,44 @@ cron.schedule('10 0 * * *', async () => {
                                     Number(upline.directCount) || 0;
 
                                 // 13. UPLINE ACTIVE PACKAGE CHECK
-                                const isActiveUpline =
-                                    await PackageActivation.exists({
-                                        userId: upline.userId,
-                                        status: 'active',
-                                        endDate: { $gt: new Date() },
-                                        daysCompleted: { $lt: 45 },
-                                        packageAmount: { $gte: 2 }
-                                    });
+                                // const isActiveUpline =
+                                //     await PackageActivation.exists({
+                                //         userId: upline.userId,
+                                //         status: 'active',
+                                //         endDate: { $gt: new Date() },
+                                //         daysCompleted: { $lt: 45 },
+                                //         packageAmount: { $gte: 2 }
+                                //     });
+
+
+
+// 13. UPLINE ACTIVE PACKAGE CHECK
+// NORMAL PACKAGE OR AUTO COMPOUND V2
+
+const now = new Date();
+
+// Check Normal Package
+const hasNormalActive = await PackageActivation.exists({
+    userId: upline.userId,
+    status: 'active',
+    endDate: { $gt: now },
+    daysCompleted: { $lt: 45 },
+    packageAmount: { $gte: 2 }
+});
+
+// Check Auto Compound V2
+const hasAutoCompoundActive = await AutoCompoundV2.exists({
+    userId: upline.userId,
+    status: 'active',
+    endDate: { $gt: now },
+    packageAmount: { $gte: 2 }
+});
+
+// Either one active package is sufficient
+const isActiveUpline = Boolean(
+    hasNormalActive || hasAutoCompoundActive
+);
+
 
                                 // 14. DIRECT COUNT CONDITION
                                 if (
