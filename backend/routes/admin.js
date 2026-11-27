@@ -2330,60 +2330,178 @@ router.get('/highest-active-packages', verifyAdmin, async (req, res) => {
 
 // NAYA ROUTE: Auto Compound Users List
  
+ const AutoCompoundV2 = require('../models/AutoCompoundV2');
+
+
+ 
+
+// ======================================
+// AUTO COMPOUND V2 - ADMIN USERS REPORT
+// ======================================
+
 router.get('/auto-compound-users', verifyAdmin, async (req, res) => {
   try {
-    // Sirf 'master' packages laayenge taaki daily banne wale child packages ki bheed na dikhe
-    const packages = await AutoCompoundPackage.find({ packageType: 'master' }).sort({ createdAt: -1 }).lean();
+    // Fetch all Auto Compound V2 packages
+    const packages = await AutoCompoundV2.find({})
+      .sort({ createdAt: -1 })
+      .lean();
 
+    // Collect all member and purchaser IDs
     const allUserIds = new Set();
-    packages.forEach(p => {
-      if (p.memberId) allUserIds.add(String(p.memberId));
-      if (p.purchasedBy) allUserIds.add(String(p.purchasedBy));
-    });
 
-    const users = await User.find(
-      { userId: { $in: Array.from(allUserIds) } }, 
-      { userId: 1, name: 1, mobile: 1 }
-    ).lean();
+    packages.forEach(pkg => {
+      const receiverId = pkg.memberId || pkg.userId;
 
-    const userMap = {};
-    users.forEach(u => userMap[String(u.userId)] = u);
-
-    const result = packages.map(pkg => {
-      const receiverId = String(pkg.memberId);
-      const purchaserId = String(pkg.purchasedBy);
-
-      // Kisne Top-Up kiya?
-      let topUpByName = "Self"; 
-      if (purchaserId && purchaserId !== receiverId) {
-          const senderName = userMap[purchaserId]?.name || 'Unknown';
-          topUpByName = `${senderName} (#${purchaserId})`; 
-      } else if (purchaserId === "SYSTEM_AUTO_COMPOUND") {
-          topUpByName = "System";
+      if (receiverId) {
+        allUserIds.add(String(receiverId));
       }
 
+      if (
+        pkg.purchasedBy &&
+        pkg.purchasedBy !== 'SYSTEM_AUTO_COMPOUND'
+      ) {
+        allUserIds.add(String(pkg.purchasedBy));
+      }
+    });
+
+    // Fetch user details
+    const users = allUserIds.size
+      ? await User.find(
+          {
+            userId: {
+              $in: Array.from(allUserIds)
+            }
+          },
+          {
+            userId: 1,
+            name: 1,
+            mobile: 1
+          }
+        ).lean()
+      : [];
+
+    // Create user lookup map
+    const userMap = {};
+
+    users.forEach(user => {
+      userMap[String(user.userId)] = user;
+    });
+
+    // Prepare admin report
+    const result = packages.map(pkg => {
+      const receiverId = String(
+        pkg.memberId || pkg.userId || ''
+      );
+
+      const purchaserId = String(
+        pkg.purchasedBy || ''
+      );
+
+      // Identify who activated the package
+      let topUpBy = 'Self';
+
+      if (purchaserId === 'SYSTEM_AUTO_COMPOUND') {
+        topUpBy = 'System';
+      } else if (
+        purchaserId &&
+        purchaserId !== receiverId
+      ) {
+        const sender = userMap[purchaserId];
+
+        topUpBy = `${sender?.name || 'Unknown'} (#${purchaserId})`;
+      }
+
+      const member = userMap[receiverId];
+
+      const selectedDays = Number(pkg.selectedDays || 0);
+      const daysCompleted = Number(pkg.daysCompleted || 0);
+
+      const distributionDays = Number(
+        pkg.distributionDays || 0
+      );
+
+      const distributionDaysCompleted = Number(
+        pkg.distributionDaysCompleted || 0
+      );
+
       return {
-        _id: pkg._id,
+        _id: String(pkg._id),
+        packageId: String(pkg._id),
+
+        // Member information
         userId: receiverId,
-        name: userMap[receiverId]?.name || 'Unknown',
-        mobile: userMap[receiverId]?.mobile || 'N/A', 
-        amount: pkg.packageAmount,
-        duration: pkg.compoundingDuration, // 25, 50, 100 Days Timer
-        status: pkg.status,
-        topUpBy: topUpByName, 
-        date: pkg.createdAt
+        name: member?.name || 'Unknown',
+        mobile: member?.mobile || 'N/A',
+
+        // Activation information
+        purchasedBy: purchaserId,
+        topUpBy,
+
+        // Package details
+        amount: Number(pkg.packageAmount || 0),
+        duration: selectedDays,
+        selectedDays,
+
+        // Main cycle progress
+        daysCompleted,
+        daysRemaining: Math.max(
+          0,
+          selectedDays - daysCompleted
+        ),
+
+        // Balance details
+        currentBalance: Number(pkg.currentBalance || 0),
+        originalAmountSeparated: Number(
+          pkg.originalAmountSeparated || 0
+        ),
+        remainingAmount: Number(
+          pkg.remainingAmount || 0
+        ),
+        dailyInstallment: Number(
+          pkg.dailyInstallment || 0
+        ),
+
+        // Distribution progress
+        distributionDays,
+        distributionDaysCompleted,
+        distributionDaysRemaining: Math.max(
+          0,
+          distributionDays - distributionDaysCompleted
+        ),
+
+        // Package status
+        status: String(
+          pkg.status || 'unknown'
+        ).toLowerCase(),
+
+        // Dates
+        startDate: pkg.startDate || null,
+        endDate: pkg.endDate || null,
+        date: pkg.createdAt || pkg.startDate || null
       };
     });
 
-    res.json(result);
+    // Success response
+    return res.json({
+      success: true,
+      total: result.length,
+      data: result
+    });
+
   } catch (err) {
-    console.error('Error in /auto-compound-users:', err);
-    res.status(500).json({ error: 'Failed to fetch auto compound users' });
+    console.error(
+      'Error in /auto-compound-users:',
+      err
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to fetch Auto Compound V2 users'
+    });
   }
 });
 
 
- 
  
 router.get('/income-reports', verifyAdmin, async (req, res) => {
     try {
