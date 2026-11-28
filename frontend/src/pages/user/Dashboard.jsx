@@ -843,7 +843,11 @@ const Dashboard = ({ setModalState }) => {
   <div className="grid grid-cols-2 gap-2">
   <GlobalTotalInvestmentBox />
 
-  <GwTokenBalance balance={user?.gwTokenBalance || 0} />
+  {/* <GwTokenBalance balance={user?.gwTokenBalance || 0} /> */}
+  <GwTokenBalance
+  balance={user?.gwTokenBalance || 0}
+  user={user}
+/>
 </div>
 
         </header>
