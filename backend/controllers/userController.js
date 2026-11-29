@@ -59,42 +59,8 @@ exports.getSponsorName = async (req, res) => {
   }
 };
 
-// 🔒 3. Block user (Admin Access)
-exports.blockUser = async (req, res) => {
-  try {
-    const user = await User.findOneAndUpdate(
-      { userId: req.params.id },
-      { isBlocked: true },
-      { returnDocument: 'after' }
-    );
-    if (!user) return res.status(404).json({ message: 'User not found' });
-    res.json({ message: 'User blocked successfully' });
-  } catch (err) {
-    res.status(500).json({ message: 'Server error' });
-  }
-};
+ 
 
-// 🔓 4. Unblock user (Admin Access)
-exports.unblockUser = async (req, res) => {
-  try {
-    const user = await User.findOneAndUpdate(
-      { userId: req.params.id },
-      { isBlocked: false },
-      { returnDocument: 'after' }
-    );
-    if (!user) return res.status(404).json({ message: 'User not found' });
-    res.json({ message: 'User unblocked successfully' });
-  } catch (err) {
-    res.status(500).json({ message: 'Server error' });
-  }
-};
+ 
 
-// 📋 5. Get all users (Admin Access)
-exports.getAllUsers = async (req, res) => {
-  try {
-    const users = await User.find().sort({ userId: 1 });
-    res.json(users);
-  } catch (err) {
-    res.status(500).json({ message: 'Server error' });
-  }
-};
+ 

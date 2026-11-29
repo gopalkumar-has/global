@@ -749,8 +749,7 @@ router.put('/update-role/:userId', verifyAdmin, async (req, res) => {
 
     const allowedRoles = [
       'user',
-      'admin',
-      'promo',
+       'promo',
       'leader'
     ];
 

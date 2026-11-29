@@ -36,10 +36,7 @@ const transporter = nodemailer.createTransport({
 // Controllers ko import kiya
 const {
   getUserById,
-  blockUser,
-  unblockUser,
-  getAllUsers,
-  getSponsorName // 👈 Ye add kiya hai naye logic ke liye
+   getSponsorName // 👈 Ye add kiya hai naye logic ke liye
 } = require('../controllers/userController');
 
 // ==========================================
