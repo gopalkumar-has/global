@@ -174,8 +174,8 @@ const getLevelUnlockData = (pkg, level, packages) => {
  
  
 // 🧾 GET /wallet/deposit-history/:userId
-router.get('/deposit-history/:userId', async (req, res) => {
-  try {
+router.get('/deposit-history/:userId', authMiddleware, async (req, res) => {
+    try {
     const { userId } = req.params;
     const numericUserId = Number(userId);
 
@@ -1118,8 +1118,8 @@ router.post("/promo-transfer", authMiddleware, async (req, res) => {
 
 
 
-router.get("/withdrawable/:userId", async (req, res) => {
-  try {
+router.get("/withdrawable/:userId", authMiddleware, async (req, res) => {
+    try {
     const user = await User.findOne({ userId: Number(req.params.userId) });
     if (!user) return res.status(404).json({ message: "User not found" });
 
@@ -1600,8 +1600,8 @@ router.post("/promo-withdraw", authMiddleware, async (req, res) => {
 });
 
 
-router.get('/withdrawals/:userId', async (req, res) => {
-  try {
+router.get('/withdrawals/:userId', authMiddleware, async (req, res) => {
+    try {
     const rawUserId = req.params.userId;
     
     // Agar ID nahi bheji toh error dedo
@@ -1641,8 +1641,8 @@ router.get('/withdrawals/:userId', async (req, res) => {
   
  
 
-router.get('/history/:userId', async (req, res) => {
-  try {
+router.get('/history/:userId', authMiddleware, async (req, res) => {
+    try {
     const rawUserId = req.params.userId; 
     
     // 🔥 FIX 1: 'WF' ya koi bhi alphabets ko hata kar sirf number nikalo
@@ -1751,8 +1751,8 @@ const PackageActivation = require("../models/PackageActivation");
 const AutoCompoundV2 = require("../models/AutoCompoundV2");
 
 
-router.get("/topup-history/:userId", async (req, res) => {
-  try {
+router.get("/topup-history/:userId", authMiddleware, async (req, res) => {
+    try {
     const rawUserId = String(req.params.userId || "").trim();
 
     if (!rawUserId) {

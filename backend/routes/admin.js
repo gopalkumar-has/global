@@ -1372,78 +1372,105 @@ router.get("/login-stats", verifyAdmin, async (req, res) => {
 // });
 
 // Dhyan do: Yahan router.post ki jagah router.get karna hai!
-router.get('/search-user/:userId', async (req, res) => {
+// 🔒 USER SEARCH - ADMIN ONLY
+router.get('/search-user/:userId', verifyAdmin, async (req, res) => {
     try {
-        const { userId } = req.params; // ID ab URL se aayegi (req.params)
-        
-        // Database me search karne ka logic (case-insensitive)
-        const user = await User.findOne({ userId: new RegExp(`^${userId}$`, 'i') }); 
-        
-        if (!user) return res.status(404).json({ message: "User not found!" });
+        const { userId } = req.params;
 
-        // Is user ke IP par aur kitne log hain?
-        const usersOnSameIp = await User.find({ ipAddress: user.ipAddress }).select('userId name email');
-        
+        const user = await User.findOne({
+            userId: new RegExp(`^${userId}$`, 'i')
+        });
+
+        if (!user) {
+            return res.status(404).json({ message: "User not found!" });
+        }
+
+        const usersOnSameIp = await User.find({
+            ipAddress: user.ipAddress
+        }).select('userId name email');
+
         res.json({ user, usersOnSameIp });
-    } catch (err) { 
+
+    } catch (err) {
         console.error(err);
-        res.status(500).json({ message: "Server error" }); 
+        res.status(500).json({ message: "Server error" });
     }
 });
 
 // 2. 🔍 IP SEARCH (IP daalo, uski limit aur logged users paao)
-router.post('/search-ip', async (req, res) => {
+// 🔒 IP SEARCH - ADMIN ONLY
+router.post('/search-ip', verifyAdmin, async (req, res) => {
     try {
         const { ipAddress } = req.body;
-        const users = await User.find({ ipAddress }).select('userId name email isBlocked');
+
+        const users = await User.find({ ipAddress })
+            .select('userId name email isBlocked');
+
         let rule = await IpRule.findOne({ ipAddress });
-        
-        if (!rule) rule = { ipAddress, limit: 5, isBlocked: false }; // Default
+
+        if (!rule) {
+            rule = { ipAddress, limit: 5, isBlocked: false };
+        }
 
         res.json({ users, rule });
-    } catch (err) { res.status(500).json({ message: "Server error" }); }
+
+    } catch (err) {
+        res.status(500).json({ message: "Server error" });
+    }
 });
 
 // 3. ⚙️ UPDATE IP RULE (Limit badhana ya IP Block karna)
-router.post('/update-ip-rule', async (req, res) => {
+// 🔒 UPDATE IP RULE - ADMIN ONLY
+router.post('/update-ip-rule', verifyAdmin, async (req, res) => {
     try {
         const { ipAddress, limit, isBlocked } = req.body;
-        
-        // Validation: ipAddress aana zaroori hai
+
         if (!ipAddress) {
-            return res.status(400).json({ message: "IP Address is required" });
+            return res.status(400).json({
+                message: "IP Address is required"
+            });
         }
 
-        // 🔥 USE THIS: findOneAndUpdate with Upsert
-        // Agar IP milega toh update hoga, nahi toh naya create ho jayega (upsert: true)
         const updatedRule = await IpRule.findOneAndUpdate(
-            { ipAddress: ipAddress }, 
-            { 
-                limit: Number(limit), // 🔥 Number mein convert karna zaroori hai
-                isBlocked: Boolean(isBlocked) 
-            }, 
-            { new: true, upsert: true } 
+            { ipAddress: ipAddress },
+            {
+                limit: Number(limit),
+                isBlocked: Boolean(isBlocked)
+            },
+            { new: true, upsert: true }
         );
 
-        res.json({ message: "IP Rules Updated Successfully!", rule: updatedRule });
-        
-    } catch (err) { 
+        res.json({
+            message: "IP Rules Updated Successfully!",
+            rule: updatedRule
+        });
+
+    } catch (err) {
         console.error("IP Rule Update Error:", err);
-        res.status(500).json({ message: "Server error" }); 
+        res.status(500).json({ message: "Server error" });
     }
 });
 
 // 4. 🚫 TOGGLE SPONSOR LINK (Referral Deactivate/Activate)
-router.post('/toggle-sponsor', async (req, res) => {
+ router.post('/toggle-sponsor', verifyAdmin, async (req, res) => {
     try {
         const { userId, status } = req.body; // status true = deactivated
+
         const user = await User.findOneAndUpdate(
-            { userId }, 
-            { isSponsorDeactivated: status }, 
+            { userId },
+            { isSponsorDeactivated: status },
             { new: true }
         );
-        res.json({ message: status ? "Sponsor Link Blocked!" : "Sponsor Link Activated!" });
-    } catch (err) { res.status(500).json({ message: "Server error" }); }
+
+        res.json({
+            message: status
+                ? "Sponsor Link Blocked!"
+                : "Sponsor Link Activated!"
+        });
+
+    } catch (err) {
+        res.status(500).json({ message: "Server error" });
+    }
 });
 
 
@@ -1453,7 +1480,7 @@ router.post('/toggle-sponsor', async (req, res) => {
 // 📊 backend/routes/admin.js ma aa badlav karo
 // 📊 5. GET LIVE IP & LOGIN STATS (OPTIMIZED FOR SPEED)
 // 📊 5. GET LIVE IP & LOGIN STATS (OPTIMIZED FOR SPEED - NO LOOPS)
-router.get('/live-ip-stats', async (req, res) => {
+router.get('/live-ip-stats', verifyAdmin, async (req, res) => {
     try {
         const LoginHistory = require('../models/LoginHistory');
         const User = require('../models/User');
@@ -1462,17 +1489,17 @@ router.get('/live-ip-stats', async (req, res) => {
         // 2. Final limit 50 kar di hai taaki rendering fast ho
         const recentLogins = await LoginHistory.aggregate([
             { $sort: { createdAt: -1 } },
-            { $limit: 200 }, 
-            { 
-                $group: { 
-                    _id: "$userId", 
-                    name: { $first: "$name" }, 
-                    ipAddress: { $first: "$ipAddress" }, 
-                    createdAt: { $first: "$createdAt" } 
-                } 
+            { $limit: 200 },
+            {
+                $group: {
+                    _id: "$userId",
+                    name: { $first: "$name" },
+                    ipAddress: { $first: "$ipAddress" },
+                    createdAt: { $first: "$createdAt" }
+                }
             },
             { $sort: { createdAt: -1 } },
-            { $limit: 50 } // Sirf top 50 users
+            { $limit: 50 }
         ]);
 
         if (recentLogins.length === 0) return res.json([]);
@@ -1480,22 +1507,26 @@ router.get('/live-ip-stats', async (req, res) => {
         const userIds = recentLogins.map(log => log._id);
         const ipAddresses = [...new Set(recentLogins.map(log => log.ipAddress))];
 
-        // 3. Lean query use kar rahe hain (Fastest way in Mongoose)
+        // 3. Lean query use kar rahe hain
         const usersData = await User.find({ userId: { $in: userIds } })
             .select('userId deviceId')
             .lean();
 
         const userMap = {};
-        usersData.forEach(u => { userMap[u.userId] = u.deviceId; });
+        usersData.forEach(u => {
+            userMap[u.userId] = u.deviceId;
+        });
 
-        // 4. IP counting ko optimize kiya (Aggregating only necessary IPs)
+        // 4. IP counting ko optimize kiya
         const ipCountsData = await User.aggregate([
             { $match: { ipAddress: { $in: ipAddresses } } },
             { $group: { _id: "$ipAddress", count: { $sum: 1 } } }
-        ]).hint({ ipAddress: 1 }); // Index use karne ke liye hint
+        ]).hint({ ipAddress: 1 });
 
         const ipCountMap = {};
-        ipCountsData.forEach(ip => { ipCountMap[ip._id] = ip.count; });
+        ipCountsData.forEach(ip => {
+            ipCountMap[ip._id] = ip.count;
+        });
 
         const enrichedData = recentLogins.map(log => ({
             userId: log._id,
@@ -1515,21 +1546,25 @@ router.get('/live-ip-stats', async (req, res) => {
 
 
 // 1. GET: Saare blocked devices ki list dekhne ke liye (WITH USER ID & NAME)
-router.get('/blocked-devices', async (req, res) => {
+// 1. GET: Saare blocked devices ki list dekhne ke liye (WITH USER ID & NAME)
+router.get('/blocked-devices', verifyAdmin, async (req, res) => {
     try {
         const devices = await BlockedDevice.find().sort({ blockedAt: -1 }).lean();
-        
+
         if (devices.length === 0) return res.json([]);
 
         // Block list walo ke naam aur ID nikalna (Bina naya data save kiye)
         const deviceIds = devices.map(d => d.deviceId);
-        const User = require('../models/User'); // Model zaroor call karna yahan
-        const users = await User.find({ deviceId: { $in: deviceIds } }).select('deviceId userId name').lean();
+        const User = require('../models/User');
+
+        const users = await User.find({ deviceId: { $in: deviceIds } })
+            .select('deviceId userId name')
+            .lean();
 
         const userMap = {};
-        users.forEach(u => { 
+        users.forEach(u => {
             if (!userMap[u.deviceId]) {
-                userMap[u.deviceId] = u; 
+                userMap[u.deviceId] = u;
             }
         });
 
@@ -1547,29 +1582,47 @@ router.get('/blocked-devices', async (req, res) => {
 });
 
 // 2. POST: Naya device block karne ke liye
-router.post('/block-device', async (req, res) => {
+// 2. POST: Naya device block karne ke liye
+router.post('/block-device', verifyAdmin, async (req, res) => {
     try {
         const { deviceId, reason } = req.body;
-        if (!deviceId) return res.status(400).json({ message: "Device ID zaroori hai" });
+
+        if (!deviceId) {
+            return res.status(400).json({
+                message: "Device ID zaroori hai"
+            });
+        }
 
         const exists = await BlockedDevice.findOne({ deviceId });
-        if (exists) return res.status(400).json({ message: "Ye device pehle se block hai" });
 
-        const newBlock = new BlockedDevice({ deviceId, reason: reason || "Admin dwara block" });
+        if (exists) {
+            return res.status(400).json({
+                message: "Ye device pehle se block hai"
+            });
+        }
+
+        const newBlock = new BlockedDevice({
+            deviceId,
+            reason: reason || "Admin dwara block"
+        });
+
         await newBlock.save();
 
-        res.json({ message: "✅ Device successfully block ho gaya!" });
+        res.json({
+            message: "✅ Device successfully block ho gaya!"
+        });
     } catch (err) {
         res.status(500).json({ message: 'Server error' });
     }
 });
 
 // 3. DELETE: Device ko UNBLOCK karne ke liye
-router.delete('/unblock-device/:deviceId', async (req, res) => {
+// 3. DELETE: Device ko UNBLOCK karne ke liye
+router.delete('/unblock-device/:deviceId', verifyAdmin, async (req, res) => {
     try {
         const { deviceId } = req.params;
         await BlockedDevice.findOneAndDelete({ deviceId });
-        
+
         res.json({ message: "✅ Device successfully unblock ho gaya!" });
     } catch (err) {
         res.status(500).json({ message: 'Server error' });
@@ -1969,7 +2022,8 @@ router.get('/fast-track-progress', verifyAdmin, async (req, res) => {
  
 
 // ✅ Get all blocked users
-router.get("/blocked-users", async (req, res) => {
+// ✅ Get all blocked users
+router.get("/blocked-users", verifyAdmin, async (req, res) => {
   try {
     const users = await User.find({ isBlocked: true }).sort({ createdAt: -1 });
     // add blockedAt timestamp if you track it
@@ -3537,98 +3591,7 @@ router.post('/add-lucky-winner', verifyAdmin, async (req, res) => {
 // });
 
 
-router.get('/shared/lucky-winners-list', async (req, res) => {
-    try {
-        // Mahina le lo (YYYY-MM)
-        const month = req.query.month || new Date().toISOString().slice(0, 7); 
-
-        // 🔥 1. ADVANCED SEED GENERATOR (cyrb128) 🔥
-        // Yeh string ko ekdum strong unique number me convert karega.
-        // Isse har mahine ki list pichle mahine se 100% alag dikhegi!
-        function cyrb128(str) {
-            let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
-            for (let i = 0, k; i < str.length; i++) {
-                k = str.charCodeAt(i);
-                h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
-                h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
-                h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
-                h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
-            }
-            h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
-            h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
-            h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
-            h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
-            return (h1^h2^h3^h4) >>> 0;
-        }
-
-        const seed = cyrb128(month);
-
-        // Mulberry32 RNG - Ekdum perfect aur stable random numbers ke liye
-        function seededRandom(a) {
-            return function() {
-              var t = a += 0x6D2B79F5;
-              t = Math.imul(t ^ t >>> 15, t | 1);
-              t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-              return ((t ^ t >>> 14) >>> 0) / 4294967296;
-            }
-        }
-        const randomFunc = seededRandom(seed); // Randomizer Initialize kiya
-
-        // Array Shuffler
-        function shuffleArray(array) {
-            for (let i = array.length - 1; i > 0; i--) {
-                const j = Math.floor(randomFunc() * (i + 1));
-                [array[i], array[j]] = [array[j], array[i]];
-            }
-            return array;
-        }
-
-        // 2. DB se is mahine ke "Real Winners" nikal lo
-        const realWinners = await LuckyWinner.find({ month }).lean();
-        const real50 = realWinners.filter(w => w.amount === 50).map(w => ({ ...w, type: 'Real Winner' }));
-        const real100 = realWinners.filter(w => w.amount === 100).map(w => ({ ...w, type: 'Real Winner' }));
-
-        // 🔥 3. FIX: .sort({ _id: 1 }) LAGAYA 🔥
-        // Isse list MongoDB se hamesha same order me aayegi. Ye lagane se aapki list din bhar me kabhi nahi hilegi!
-        let dummyUsers = await DummyUser.find().sort({ _id: 1 }).limit(500).lean();
-        
-        // Dummy users ko us mahine ke unique seed se shuffle kar diya
-        dummyUsers = shuffleArray(dummyUsers);
-
-        let fake50 = [];
-        let fake100 = [];
-
-        // 4. Kitne fake users chahiye? (Total 50 karna hai dono categories me)
-        const needed50 = 50 - real50.length;
-        const needed100 = 50 - real100.length;
-
-        // $50 wale fake users daale
-        for(let i = 0; i < needed50; i++) {
-            if(dummyUsers[i]) {
-                fake50.push({ userId: dummyUsers[i].userId, name: dummyUsers[i].name || "User", amount: 50, type: 'System Winner' });
-            }
-        }
-
-        // $100 wale fake users daale (Pichle 50 ke aage se uthaye taaki duplicate na ho)
-        for(let i = needed50; i < needed50 + needed100; i++) {
-            if(dummyUsers[i]) {
-                fake100.push({ userId: dummyUsers[i].userId, name: dummyUsers[i].name || "User", amount: 100, type: 'System Winner' });
-            }
-        }
-
-        // 5. Sabko ek Array mein jod do (Total exact 100 log honge)
-        let allWinners = [...real100, ...fake100, ...real50, ...fake50];
-
-        // 6. Final List ko ek last baar shuffe kar diya taaki $50 aur $100 wale mix ho jayein
-        allWinners = shuffleArray(allWinners);
-        
-        res.json({ success: true, total: allWinners.length, data: allWinners });
-
-    } catch (error) {
-        console.error("Lucky Winner Route Error:", error);
-        res.status(500).json({ success: false, message: "Server Error" });
-    }
-});
+ 
 
 // C:\Users\HP\Desktop\worldfinance24\backend\routes\admin.js
 

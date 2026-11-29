@@ -1481,8 +1481,7 @@ router.get('/roi-income', authMiddleware, async (req, res) => {
 // 📋 Get all users (Admin ke liye)
 
 
-router.get('/all', getAllUsers);
-
+ 
 // 👤 Get Sponsor Name (Register page par verification ke liye)
 router.get('/sponsor/:id', getSponsorName);
 
@@ -1580,26 +1579,7 @@ const isUserInDownline = async (rootUserId, targetUserId) => {
 
 // ---------------------------
 // Referral Tree
-router.get('/tree/:userId', async (req, res) => {
-  try {
-    const userId = Number(req.params.userId);
-    const user = await User.findOne({ userId });
-    if (!user) return res.status(404).json({ message: 'User not found' });
-
-    const referrals = await User.find({ sponsorId: userId });
-
-    const tree = {
-      userId: user.userId,
-      name: user.name,
-      children: referrals.map(r => ({ userId: r.userId, name: r.name, children: [] }))
-    };
-
-    res.json(tree);
-  } catch (err) {
-    console.error('Error generating tree:', err);
-    res.status(500).json({ message: 'Server error' });
-  }
-});
+ 
 
 /// Helper Function: Pure Team Count nikalne ke liye (Recursive)
 // Isko route ke bahar ya andar define kar sakte hain
@@ -1642,8 +1622,7 @@ router.get('/system-settings', async (req, res) => {
 
 // 2. Dynamic route ko neeche rakhein
 // Express yahan tabhi aayega agar path 'system-settings' nahi hoga
-router.get('/:userId', getUserById); 
-
+ 
 
 
 
@@ -1838,8 +1817,8 @@ router.put('/update-profile-secure', authMiddleware, async (req, res) => {
 // });
 
 
-router.get('/direct-team/:userId', async (req, res) => {
-  try {
+router.get('/direct-team/:userId', authMiddleware, async (req, res) => {
+    try {
     const currentUserId = String(req.params.userId);
 
     const allUsers = await User.find(
@@ -2224,8 +2203,8 @@ router.get('/direct-team/:userId', async (req, res) => {
 
 
 
-router.get("/all-team/:userId", async (req, res) => {
-  try {
+router.get("/all-team/:userId", authMiddleware, async (req, res) => {
+    try {
     const currentUserId = String(req.params.userId || "").trim();
 
     if (!currentUserId) {
@@ -2359,8 +2338,8 @@ router.get("/all-team/:userId", async (req, res) => {
  // Block/Unblock Users
  
  
- router.get('/history/:userId', async (req, res) => {
-  try {
+router.get('/history/:userId', authMiddleware, async (req, res) => {
+    try {
     const rawUserId = req.params.userId; // Example: "WF8489157"
     
     // 🔥 FIX 1: 'WF' ya koi bhi alphabets ko hata kar sirf number nikalo
@@ -3029,15 +3008,14 @@ const generateUserId = async () => {
 const { getSalaryProgress } = require('../controllers/salaryController'); 
 
 // 2. Phir ye route add kar do
-router.get('/salary-progress/:userId', getSalaryProgress);
-
+router.get('/salary-progress/:userId', authMiddleware, getSalaryProgress);
 
  
 
 
 
-router.get('/global-team-count/:userId', async (req, res) => {
-  try {
+router.get('/global-team-count/:userId', authMiddleware, async (req, res) => {
+    try {
     // System me total users
     const users = await User.find({}, { userId: 1, _id: 0 }).lean();
     const count = users.length;
