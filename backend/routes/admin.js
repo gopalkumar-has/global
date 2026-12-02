@@ -3259,7 +3259,8 @@ const getMonthlyLegStatsForAdmin = async (sponsorId, startOfMonth, endOfMonth) =
 
 
 
- router.get('/monthly-salary-admin-report', verifyAdmin, async (req, res) => {
+
+router.get('/monthly-salary-admin-report', verifyAdmin, async (req, res) => {
   try {
     // A. Actual salary payout transactions
     const salaryTransactions = await Transaction.aggregate([
@@ -3292,62 +3293,257 @@ const getMonthlyLegStatsForAdmin = async (sponsorId, startOfMonth, endOfMonth) =
 
     const payoutMap = new Map(
       salaryTransactions.map(item => [
-        String(item._id),
+        String(item._id).trim(),
         item
       ])
     );
 
-    // B. User salary details
+    // B. All users with salary details
     const allUsers = await User.find({})
       .select(
         'userId name walletBalance salaryStatus salaryQualifiedBusiness salaryDailyAmount salaryDaysPaid salaryTotalIncome salaryPayoutStartAt salaryLastPaidDate'
       )
       .lean();
 
-    // C. Report
+    const userIds = allUsers
+      .map(user => String(user.userId || '').trim())
+      .filter(Boolean);
+
+    // C. Find only direct referrals (Level 1)
+    const directUsers = userIds.length
+      ? await User.find({
+          sponsorId: { $in: userIds }
+        })
+          .select('userId name sponsorId')
+          .lean()
+      : [];
+
+    const directIds = directUsers
+      .map(user => String(user.userId || '').trim())
+      .filter(Boolean);
+
+    // D. Fetch packages from both collections
+    const packageUserIds = [
+      ...new Set([...userIds, ...directIds])
+    ];
+
+    const [normalPackages, autoPackages] = await Promise.all([
+      packageUserIds.length
+        ? PackageActivation.find({
+            userId: { $in: packageUserIds }
+          })
+            .select('userId packageAmount startDate')
+            .lean()
+        : [],
+
+      packageUserIds.length
+        ? AutoCompoundV2.find({
+            userId: { $in: packageUserIds }
+          })
+            .select('userId packageAmount startDate')
+            .lean()
+        : []
+    ]);
+
+    const allPackages = [
+      ...normalPackages,
+      ...autoPackages
+    ];
+
+    // E. Group packages by user ID
+    const packagesByUser = new Map();
+
+    for (const pkg of allPackages) {
+      const id = String(pkg.userId || '').trim();
+
+      if (!packagesByUser.has(id)) {
+        packagesByUser.set(id, []);
+      }
+
+      packagesByUser.get(id).push(pkg);
+    }
+
+    // F. Group direct users by sponsor ID
+    const directUsersBySponsor = new Map();
+
+    for (const direct of directUsers) {
+      const sponsorId = String(direct.sponsorId || '').trim();
+
+      if (!directUsersBySponsor.has(sponsorId)) {
+        directUsersBySponsor.set(sponsorId, []);
+      }
+
+      directUsersBySponsor.get(sponsorId).push(direct);
+    }
+
+    // G. Prepare report
     const reportData = allUsers.map(user => {
-      const userId = String(user.userId || '');
+      const userId = String(user.userId || '').trim();
       const payout = payoutMap.get(userId);
 
       const actualPaid = Number(payout?.totalPaid || 0);
       const payoutCount = Number(payout?.payoutCount || 0);
 
+      // Find this user's earliest package from both collections
+      const ownPackages = packagesByUser.get(userId) || [];
+
+      const ownPackageDates = ownPackages
+        .map(pkg => new Date(pkg.startDate))
+        .filter(date => !Number.isNaN(date.getTime()));
+
+      ownPackageDates.sort((a, b) => a.getTime() - b.getTime());
+
+      const firstPackageDate = ownPackageDates[0] || null;
+
+      // Qualification window: first package + 15 days
+      let qualificationEndAt = null;
+
+      if (firstPackageDate) {
+        qualificationEndAt = new Date(firstPackageDate);
+        qualificationEndAt.setDate(
+          qualificationEndAt.getDate() + 15
+        );
+      }
+
+      // Direct users of this user only
+      const userDirects =
+        directUsersBySponsor.get(userId) || [];
+
+      // Calculate each direct user's eligible package business
+      const directUsersDetails = userDirects
+        .map(direct => {
+          const directId = String(direct.userId || '').trim();
+
+          const directPackages =
+            packagesByUser.get(directId) || [];
+
+          const eligiblePackages = directPackages.filter(pkg => {
+            if (
+              !firstPackageDate ||
+              !qualificationEndAt ||
+              !pkg.startDate
+            ) {
+              return false;
+            }
+
+            const packageDate = new Date(pkg.startDate);
+
+            return (
+              !Number.isNaN(packageDate.getTime()) &&
+              packageDate >= firstPackageDate &&
+              packageDate < qualificationEndAt
+            );
+          });
+
+          const directBusiness = eligiblePackages.reduce(
+            (sum, pkg) =>
+              sum + (Number(pkg.packageAmount) || 0),
+            0
+          );
+
+          return {
+            userId: directId,
+            name: direct.name || 'User',
+            business: Number(directBusiness.toFixed(2)),
+            packageCount: eligiblePackages.length,
+
+            packages: eligiblePackages.map(pkg => ({
+              amount: Number(pkg.packageAmount || 0),
+              date: pkg.startDate || null
+            }))
+          };
+        })
+        .filter(direct => direct.business > 0);
+
+      // Total direct business from eligible direct packages
+      const calculatedDirectBusiness = directUsersDetails.reduce(
+        (sum, direct) => sum + direct.business,
+        0
+      );
+
+      // Keep already locked qualification amount unchanged
+      const lockedStatuses = [
+        'qualified',
+        'not_qualified',
+        'completed'
+      ];
+
+      const isLocked = lockedStatuses.includes(
+        user.salaryStatus
+      );
+
+      const finalDirectBusiness = isLocked
+        ? Number(user.salaryQualifiedBusiness || 0)
+        : calculatedDirectBusiness;
+
+      // Expected salary start date:
+      // First package + 15 qualification days + 1 day
+      let calculatedSalaryStartDate = null;
+
+      if (qualificationEndAt) {
+        calculatedSalaryStartDate = new Date(qualificationEndAt);
+        calculatedSalaryStartDate.setDate(
+          calculatedSalaryStartDate.getDate() + 1
+        );
+      }
+
+      // Use stored payout date for locked users
+      const salaryStartDate = user.salaryPayoutStartAt
+        ? user.salaryPayoutStartAt
+        : calculatedSalaryStartDate;
+
+      const salaryDaysPaid = Number(user.salaryDaysPaid || 0);
+
       return {
         userId,
         name: user.name || 'User',
 
-        // Qualification and locked slab
+        // Serial number will be assigned after sorting
+        serialNumber: 0,
+
+        // Qualification details
         status: user.salaryStatus || 'not_started',
-        directBusiness: Number(user.salaryQualifiedBusiness || 0),
+        directBusiness: Number(finalDirectBusiness.toFixed(2)),
+
+        // Individual direct referral details
+        directUsers: directUsersDetails,
+        directUserCount: directUsersDetails.length,
+
+        // Salary slab
         dailySalary: Number(user.salaryDailyAmount || 0),
 
-        // Payout schedule
-        payoutStartAt: user.salaryPayoutStartAt || null,
-        salaryDaysPaid: Number(user.salaryDaysPaid || 0),
-        remainingDays: Math.max(
-          0,
-          90 - Number(user.salaryDaysPaid || 0)
-        ),
+        // Qualification dates
+        firstPackageDate,
+        qualificationEndAt,
 
-        // Actual paid amounts from successful transactions
+        // Salary start date
+        salaryStartDate,
+        payoutStartAt: salaryStartDate,
+
+        // Payout schedule
+        salaryDaysPaid,
+        remainingDays: Math.max(0, 90 - salaryDaysPaid),
+
+        // Actual successful transaction totals
         totalSalaryPaid: Number(actualPaid.toFixed(2)),
         payoutCount,
 
-        // DB value for comparison
+        // User DB salary total for comparison
         salaryTotalIncome: Number(user.salaryTotalIncome || 0),
 
-        // Wallet's current balance (not salary-only balance)
+        // Current wallet balance
         walletBalance: Number(user.walletBalance || 0),
 
+        // Payment dates
         firstPaidDate: payout?.firstPaidDate || null,
         lastPaidDate: payout?.lastPaidDate || null,
 
-        // Individual salary credit history
+        // Individual salary payment history
         payoutHistory: payout?.payouts || []
       };
     });
 
-    // Qualified first, then users who have actually received salary
+    // Sort by actual salary paid, then direct business
     reportData.sort((a, b) => {
       if (b.totalSalaryPaid !== a.totalSalaryPaid) {
         return b.totalSalaryPaid - a.totalSalaryPaid;
@@ -3356,13 +3552,25 @@ const getMonthlyLegStatsForAdmin = async (sponsorId, startOfMonth, endOfMonth) =
       return b.directBusiness - a.directBusiness;
     });
 
+    // Assign serial numbers after sorting
+    reportData.forEach((user, index) => {
+      user.serialNumber = index + 1;
+    });
+
+    // H. Summary totals
     const totals = reportData.reduce((acc, user) => {
       acc.users += 1;
       acc.totalPaid += user.totalSalaryPaid;
       acc.totalPayouts += user.payoutCount;
+      acc.totalDirectBusiness += user.directBusiness;
 
-      if (user.status === 'qualified') acc.qualified += 1;
-      if (user.status === 'completed') acc.completed += 1;
+      if (user.status === 'qualified') {
+        acc.qualified += 1;
+      }
+
+      if (user.status === 'completed') {
+        acc.completed += 1;
+      }
 
       return acc;
     }, {
@@ -3370,27 +3578,37 @@ const getMonthlyLegStatsForAdmin = async (sponsorId, startOfMonth, endOfMonth) =
       qualified: 0,
       completed: 0,
       totalPaid: 0,
-      totalPayouts: 0
+      totalPayouts: 0,
+      totalDirectBusiness: 0
     });
 
-    res.json({
+    return res.json({
       success: true,
+
       totals: {
         ...totals,
-        totalPaid: Number(totals.totalPaid.toFixed(2))
+        totalPaid: Number(totals.totalPaid.toFixed(2)),
+        totalDirectBusiness: Number(
+          totals.totalDirectBusiness.toFixed(2)
+        )
       },
+
       data: reportData
     });
 
   } catch (error) {
-    console.error('Admin Daily Salary Report Error:', error);
+    console.error(
+      'Admin Daily Salary Report Error:',
+      error
+    );
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Server error while fetching daily salary report'
     });
   }
 });
+
 
  router.get('/monthly-salary-claims-report', verifyAdmin, async (req, res) => {
     try {
