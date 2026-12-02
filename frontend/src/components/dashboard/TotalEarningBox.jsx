@@ -5,7 +5,6 @@
 // import api from "../../api/axios";
 // import {
 //   X,
-//   Pencil,
 //   TrendingUp,
 //   Wallet,
 //   RotateCcw,
@@ -48,7 +47,16 @@
 
 //   const [isModalOpen, setIsModalOpen] = useState(false);
 //   const [editType, setEditType] = useState("");
+//   const [editLabel, setEditLabel] = useState("");
 //   const [editValue, setEditValue] = useState("");
+//   const [promoFieldOverrides, setPromoFieldOverrides] = useState(() => {
+//     if (!userId) return {};
+//     try {
+//       return JSON.parse(localStorage.getItem(`promo_income_fields_${userId}`) || "{}");
+//     } catch {
+//       return {};
+//     }
+//   });
 // const [autoCompoundProfit, setAutoCompoundProfit] = useState(0);
 //   // Current income-wallet balances (available balances).
 //   const currentIncome = useMemo(
@@ -182,23 +190,52 @@
 //     );
 //   }, [userId]);
 
-//   const displayEarning =
-//     promoEarning !== null ? formatAmount(promoEarning) : totalEarningDisplay;
-//   const displayTopup =
-//     promoTopup !== null ? formatAmount(promoTopup) : formatAmount(myTopupDisplay);
+//   useEffect(() => {
+//     if (!userId) {
+//       setPromoFieldOverrides({});
+//       return;
+//     }
+//     try {
+//       setPromoFieldOverrides(
+//         JSON.parse(localStorage.getItem(`promo_income_fields_${userId}`) || "{}")
+//       );
+//     } catch {
+//       setPromoFieldOverrides({});
+//     }
+//   }, [userId]);
 
-//   const handleDoubleClick = (type) => {
-//     if (!isPromo) return;
+//   const displayEarning = getAmount(
+//     promoFieldOverrides.earning,
+//     promoEarning !== null ? promoEarning : totalEarningDisplay
+//   ).toFixed(2);
+//   const displayTopup = getAmount(
+//     promoFieldOverrides.topup,
+//     promoTopup !== null ? promoTopup : myTopupDisplay
+//   ).toFixed(2);
+
+//   const handleTripleClick = (event, type, label, value) => {
+//     if (!isPromo || event.detail !== 3) return;
 //     setEditType(type);
-//     setEditValue(type === "earning" ? displayEarning : displayTopup);
+//     setEditLabel(label);
+//     setEditValue(formatAmount(value));
 //     setIsModalOpen(true);
 //   };
+
+//   const getPromoFieldValue = (type, originalValue) =>
+//     isPromo && promoFieldOverrides[type] !== undefined
+//       ? formatAmount(promoFieldOverrides[type])
+//       : formatAmount(originalValue);
 
 //   const handleSavePromo = () => {
 //     const numericValue = Number(editValue);
 //     if (!userId || !Number.isFinite(numericValue) || numericValue < 0) return;
 
 //     const value = formatAmount(numericValue);
+//     const nextOverrides = { ...promoFieldOverrides, [editType]: value };
+//     setPromoFieldOverrides(nextOverrides);
+//     localStorage.setItem(`promo_income_fields_${userId}`, JSON.stringify(nextOverrides));
+
+//     // Keep the original Total Income / My Investment override keys compatible.
 //     if (editType === "earning") {
 //       setPromoEarning(value);
 //       localStorage.setItem(`promo_earning_${userId}`, value);
@@ -211,6 +248,11 @@
 
 //   const handleResetPromo = () => {
 //     if (!userId) return;
+//     const nextOverrides = { ...promoFieldOverrides };
+//     delete nextOverrides[editType];
+//     setPromoFieldOverrides(nextOverrides);
+//     localStorage.setItem(`promo_income_fields_${userId}`, JSON.stringify(nextOverrides));
+
 //     if (editType === "earning") {
 //       setPromoEarning(null);
 //       localStorage.removeItem(`promo_earning_${userId}`);
@@ -243,17 +285,17 @@
 //             </p>
           
 //           </div>
-//           {isPromo && (
+//           {/* {isPromo && (
 //             <span className="rounded-full border border-[#d3b15d]/30 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.15em] text-[#e2c36e]">
 //               Promo edit enabled
 //             </span>
-//           )}
+//           )} */}
 //         </div>
 
 //         <div className="relative grid grid-cols-2 divide-x divide-white/[0.08]">
 //           <button
 //             type="button"
-//             onDoubleClick={() => handleDoubleClick("earning")}
+//             onClick={(event) => handleTripleClick(event, "earning", "Total Income", displayEarning)}
 //             className={`group min-w-0 px-3 py-4 text-left transition-colors hover:bg-white/[0.025] sm:px-4 sm:py-5 ${isPromo ? "cursor-pointer" : "cursor-default"}`}
 //             aria-label={isPromo ? "Double click to edit Total Income" : "Total Income"}
 //           >
@@ -261,7 +303,6 @@
 //               <span className="flex items-center gap-2 whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400 sm:text-[10px]">
 //                 <TrendingUp size={14} className="shrink-0 text-emerald-400" /> Total Income
 //               </span>
-//               {isPromo && <Pencil size={12} className="text-slate-600 group-hover:text-[#e5c878]" />}
 //             </div>
 //             <div className="flex items-start gap-1">
 //               <span className="mt-1 text-sm font-semibold text-emerald-400 sm:text-base">$</span>
@@ -271,7 +312,7 @@
 
 //           <button
 //             type="button"
-//             onDoubleClick={() => handleDoubleClick("topup")}
+//             onClick={(event) => handleTripleClick(event, "topup", "My Investment", displayTopup)}
 //             className={`group min-w-0 px-3 py-4 text-left transition-colors hover:bg-white/[0.025] sm:px-4 sm:py-5 ${isPromo ? "cursor-pointer" : "cursor-default"}`}
 //             aria-label={isPromo ? "Double click to edit My Investment" : "My Investment"}
 //           >
@@ -279,7 +320,6 @@
 //               <span className="flex items-center gap-2 whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400 sm:text-[10px]">
 //                 <Wallet size={14} className="shrink-0 text-[#e2bd62]" /> My Investment
 //               </span>
-//               {isPromo && <Pencil size={12} className="text-slate-600 group-hover:text-[#e5c878]" />}
 //             </div>
 //             <div className="flex items-start gap-1">
 //               <span className="mt-1 text-sm font-semibold text-[#e2bd62] sm:text-base">$</span>
@@ -296,8 +336,16 @@
 //             </p>
 //           </div>
 //           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-//             {cards.map(({ title, total, icon: Icon, tone, glow, border }) => (
-//               <div key={title} className={`min-w-0 rounded-xl border ${border} bg-white/[0.025] p-2.5 sm:p-3`}>
+//             {cards.map(({ title, total, icon: Icon, tone, glow, border }) => {
+//               const fieldKey = `card:${title}`;
+//               const shownTotal = getPromoFieldValue(fieldKey, total);
+//               return (
+//               <div
+//                 key={title}
+//                 onClick={(event) => handleTripleClick(event, fieldKey, title, shownTotal)}
+//                 className={`min-w-0 rounded-xl border ${border} bg-white/[0.025] p-2.5 sm:p-3 ${isPromo ? "cursor-pointer select-none" : ""}`}
+//                 title={isPromo ? "Triple-click to edit" : undefined}
+//               >
 //                 <div className="flex items-center gap-1.5">
 //                   <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${glow} ${tone}`}>
 //                     <Icon size={14} />
@@ -307,10 +355,11 @@
 //                   </p>
 //                 </div>
 //                 <p className="mt-2 break-all text-[13px] font-semibold text-white tabular-nums">
-//                   ${formatAmount(total)}
+//                   ${shownTotal}
 //                 </p>
 //               </div>
-//             ))}
+//               );
+//             })}
 //           </div>
 //           {/* <div className="mt-3 flex items-center justify-between rounded-xl border border-[#d3b15d]/20 bg-[#d3b15d]/[0.05] px-3 py-2.5">
 //             <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#d8b765]">
@@ -324,7 +373,7 @@
 
 //         {isPromo && (
 //           <div className="border-t border-white/[0.07] px-4 py-2.5 text-center text-[10px] text-slate-500 sm:px-5">
-//             Double-click Total Income or My Investment to customise its display
+//             {/* Triple-click any amount to customise its display */}
 //           </div>
 //         )}
 //       </section>
@@ -341,7 +390,7 @@
 //               <div>
 //                 <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#d7b65f]">Promo controls</p>
 //                 <h2 className="mt-1 text-lg font-semibold text-white">
-//                   Edit {editType === "earning" ? "Total Income" : "My Investment"}
+//                   Edit {editLabel}
 //                 </h2>
 //               </div>
 //               <button
@@ -372,7 +421,7 @@
 //                 />
 //               </div>
 //               <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
-//                 This changes the displayed value for this promo user on this browser only.
+//                 This changes only the displayed value for this promo user on this browser.
 //               </p>
 
 //               <div className="mt-5 grid grid-cols-2 gap-2.5">
@@ -403,7 +452,7 @@
 // export default TotalEarningBox;
 
 
- 
+
 
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -470,7 +519,8 @@ const [autoCompoundProfit, setAutoCompoundProfit] = useState(0);
       level: getAmount(user?.levelIncome),
       levelRoi: getAmount(user?.levelRoiIncome),
       roi: getAmount(user?.roiIncome, user?.packageRoiIncome),
-autoCompound: autoCompoundProfit,
+      salary: getAmount(user?.salaryIncome, user?.salaryTotalIncome),
+      autoCompound: autoCompoundProfit,
     }),
 [user, autoCompoundProfit]
   );
@@ -491,7 +541,7 @@ autoCompound: autoCompoundProfit,
         user?.royaltyPoolIncome,
         user?.poolIncome
       ),
-      salary: getAmount(user?.salaryTotalIncome),
+      salary: getAmount(user?.salaryTotalIncome, user?.salaryIncome),
     }),
 [user, autoCompoundProfit]
   );
@@ -674,7 +724,7 @@ setAutoCompoundProfit(autoProfit);
     { title: "Level ROI Income", amount: currentIncome.levelRoi, total: lifetimeIncome.levelRoi, icon: Layers, tone: "text-violet-300", glow: "bg-violet-400/10", border: "border-violet-400/20" },
     { title: "Package ROI Income", amount: currentIncome.roi, total: lifetimeIncome.roi, icon: Activity, tone: "text-emerald-300", glow: "bg-emerald-400/10", border: "border-emerald-400/20" },
     { title: "Auto Compound Income", amount: currentIncome.autoCompound, total: lifetimeIncome.autoCompound, icon: Coins, tone: "text-amber-300", glow: "bg-amber-400/10", border: "border-amber-400/20" },
-    { title: "Salary Income", amount: 0, total: lifetimeIncome.salary, icon: BriefcaseBusiness, tone: "text-indigo-300", glow: "bg-indigo-400/10", border: "border-indigo-400/20" },
+    { title: "Salary Income", amount: currentIncome.salary, total: lifetimeIncome.salary, icon: BriefcaseBusiness, tone: "text-indigo-300", glow: "bg-indigo-400/10", border: "border-indigo-400/20" },
   ];
 
   return (

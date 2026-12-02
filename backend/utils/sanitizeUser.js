@@ -10,6 +10,7 @@ module.exports = function sanitizeUser(user) {
                         (Number(user.totalRewardIncome) || 0) + 
                           (Number(user.totalLevelRoiIncome) || 0) +
                         (Number(user.totalFastTrackIncome) || 0) + // Isko wapas add kar diya
+                        (Number(user.salaryTotalIncome) || 0)+
                         (Number(user.poolIncome) || 0);
                         
 
@@ -52,6 +53,7 @@ module.exports = function sanitizeUser(user) {
     
     fastTrackIncome: user.fastTrackIncome || 0,
     totalFastTrackIncome: user.totalFastTrackIncome || 0,
+    salaryTotalIncome: Number(user.salaryTotalIncome) || 0,
     
     poolIncome: user.poolIncome || 0,
 

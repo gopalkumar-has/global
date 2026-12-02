@@ -3099,160 +3099,298 @@ const getMonthlyLegStatsForAdmin = async (sponsorId, startOfMonth, endOfMonth) =
 
 
  
-router.get('/monthly-salary-admin-report', verifyAdmin, async (req, res) => {
-    try {
-        // 1. Saare users utha lo
-        const allUsers = await User.find({}, 'userId name sponsorId isToppedUp topUpAmount topUpDate isSalaryQualified salaryQualifiedDate salaryMonthsPaid').lean();
+// router.get('/monthly-salary-admin-report', verifyAdmin, async (req, res) => {
+//     try {
+//         // 1. Saare users utha lo
+//         const allUsers = await User.find({}, 'userId name sponsorId isToppedUp topUpAmount topUpDate isSalaryQualified salaryQualifiedDate salaryMonthsPaid').lean();
 
-        // 2. RAM MEIN NETWORK TREE
-        const userMap = new Map();
-        const directMap = new Map(); 
+//         // 2. RAM MEIN NETWORK TREE
+//         const userMap = new Map();
+//         const directMap = new Map(); 
 
-        for (let u of allUsers) {
-            const uidStr = String(u.userId); // Fix: String ID taaki proper match ho
-            userMap.set(uidStr, u);
-            if (u.sponsorId) {
-                const spIdStr = String(u.sponsorId);
-                if (!directMap.has(spIdStr)) {
-                    directMap.set(spIdStr, []);
-                }
-                directMap.get(spIdStr).push(uidStr);
-            }
-        }
+//         for (let u of allUsers) {
+//             const uidStr = String(u.userId); // Fix: String ID taaki proper match ho
+//             userMap.set(uidStr, u);
+//             if (u.sponsorId) {
+//                 const spIdStr = String(u.sponsorId);
+//                 if (!directMap.has(spIdStr)) {
+//                     directMap.set(spIdStr, []);
+//                 }
+//                 directMap.get(spIdStr).push(uidStr);
+//             }
+//         }
 
-        // ==========================================
-        // 🔥 LAST CLAIM DATE NIKALNA (Fix for String IDs)
-        // ==========================================
-        const allSalaryClaims = await Transaction.find({ type: 'salary_claim' }).select('userId date').lean();
-        const lastClaimMap = new Map();
+//         // ==========================================
+//         // 🔥 LAST CLAIM DATE NIKALNA (Fix for String IDs)
+//         // ==========================================
+//         const allSalaryClaims = await Transaction.find({ type: 'salary_claim' }).select('userId date').lean();
+//         const lastClaimMap = new Map();
 
-        for (let claim of allSalaryClaims) {
-            const claimDate = new Date(claim.date);
-            const uidStr = String(claim.userId);
+//         for (let claim of allSalaryClaims) {
+//             const claimDate = new Date(claim.date);
+//             const uidStr = String(claim.userId);
             
-            // Sirf last claim ki date save karenge
-            if (!lastClaimMap.has(uidStr) || claimDate > new Date(lastClaimMap.get(uidStr))) {
-                lastClaimMap.set(uidStr, claim.date);
-            }
-        }
-        // ==========================================
+//             // Sirf last claim ki date save karenge
+//             if (!lastClaimMap.has(uidStr) || claimDate > new Date(lastClaimMap.get(uidStr))) {
+//                 lastClaimMap.set(uidStr, claim.date);
+//             }
+//         }
+//         // ==========================================
 
-        const tenDaysMs = 10 * 24 * 60 * 60 * 1000;
-        const currentTime = Date.now();
-        let reportData = [];
+//         const tenDaysMs = 10 * 24 * 60 * 60 * 1000;
+//         const currentTime = Date.now();
+//         let reportData = [];
 
-        // 3. REPORT GENERATION
-        for (let user of allUsers) {
-            if (!user.isToppedUp || (user.topUpAmount || 0) < 50) continue;
+//         // 3. REPORT GENERATION
+//         for (let user of allUsers) {
+//             if (!user.isToppedUp || (user.topUpAmount || 0) < 50) continue;
 
-            let isExpired = false;
-            let timeLeftMs = 0;
-            let deadline = null;
+//             let isExpired = false;
+//             let timeLeftMs = 0;
+//             let deadline = null;
             
-            // Yahan hum calculate karenge ki team me aakhri package kab laga
-            let latestContributoryTime = user.topUpDate ? new Date(user.topUpDate).getTime() : 0;
+//             // Yahan hum calculate karenge ki team me aakhri package kab laga
+//             let latestContributoryTime = user.topUpDate ? new Date(user.topUpDate).getTime() : 0;
 
-            if (user.topUpDate) {
-                deadline = new Date(user.topUpDate).getTime() + tenDaysMs;
-                timeLeftMs = deadline - currentTime;
-                if (timeLeftMs < 0) isExpired = true;
-            } else {
-                isExpired = true;
-            }
+//             if (user.topUpDate) {
+//                 deadline = new Date(user.topUpDate).getTime() + tenDaysMs;
+//                 timeLeftMs = deadline - currentTime;
+//                 if (timeLeftMs < 0) isExpired = true;
+//             } else {
+//                 isExpired = true;
+//             }
 
-            let qualifiedL1Count = 0;
-            let l1UsersList = [];
-            let qualifiedL2Count = 0;
-            let l2UsersList = [];
+//             let qualifiedL1Count = 0;
+//             let l1UsersList = [];
+//             let qualifiedL2Count = 0;
+//             let l2UsersList = [];
 
-            if (deadline) {
-                const directs = directMap.get(String(user.userId)) || [];
+//             if (deadline) {
+//                 const directs = directMap.get(String(user.userId)) || [];
                 
-                // L1 Loop
-                for (let dId of directs) {
-                    const child = userMap.get(dId);
-                    if (child && child.isToppedUp && (child.topUpAmount || 0) >= 50 && child.topUpDate && new Date(child.topUpDate).getTime() <= deadline) {
-                        qualifiedL1Count++;
-                        l1UsersList.push({ userId: child.userId, name: child.name });
+//                 // L1 Loop
+//                 for (let dId of directs) {
+//                     const child = userMap.get(dId);
+//                     if (child && child.isToppedUp && (child.topUpAmount || 0) >= 50 && child.topUpDate && new Date(child.topUpDate).getTime() <= deadline) {
+//                         qualifiedL1Count++;
+//                         l1UsersList.push({ userId: child.userId, name: child.name });
                         
-                        // Sabse latest topup date pakdo
-                        let childTime = new Date(child.topUpDate).getTime();
-                        if(childTime > latestContributoryTime) latestContributoryTime = childTime;
-                    }
+//                         // Sabse latest topup date pakdo
+//                         let childTime = new Date(child.topUpDate).getTime();
+//                         if(childTime > latestContributoryTime) latestContributoryTime = childTime;
+//                     }
                     
-                    // L2 Loop
-                    const subDirects = directMap.get(dId) || [];
-                    for (let subId of subDirects) {
-                        const subChild = userMap.get(subId);
-                        if (subChild && subChild.isToppedUp && (subChild.topUpAmount || 0) >= 50 && subChild.topUpDate && new Date(subChild.topUpDate).getTime() <= deadline) {
-                            qualifiedL2Count++;
-                            l2UsersList.push({ userId: subChild.userId, name: subChild.name });
+//                     // L2 Loop
+//                     const subDirects = directMap.get(dId) || [];
+//                     for (let subId of subDirects) {
+//                         const subChild = userMap.get(subId);
+//                         if (subChild && subChild.isToppedUp && (subChild.topUpAmount || 0) >= 50 && subChild.topUpDate && new Date(subChild.topUpDate).getTime() <= deadline) {
+//                             qualifiedL2Count++;
+//                             l2UsersList.push({ userId: subChild.userId, name: subChild.name });
                             
-                            // Sabse latest topup date pakdo
-                            let subChildTime = new Date(subChild.topUpDate).getTime();
-                            if(subChildTime > latestContributoryTime) latestContributoryTime = subChildTime;
-                        }
-                    }
-                }
-            }
+//                             // Sabse latest topup date pakdo
+//                             let subChildTime = new Date(subChild.topUpDate).getTime();
+//                             if(subChildTime > latestContributoryTime) latestContributoryTime = subChildTime;
+//                         }
+//                     }
+//                 }
+//             }
 
-            let status = "pending";
-            if (user.isSalaryQualified) {
-                status = "qualified"; 
-            } else if (qualifiedL1Count >= 3 && qualifiedL2Count >= 6) {
-                status = "qualified"; 
-            } else if (isExpired) {
-                status = "failed"; 
-            }
+//             let status = "pending";
+//             if (user.isSalaryQualified) {
+//                 status = "qualified"; 
+//             } else if (qualifiedL1Count >= 3 && qualifiedL2Count >= 6) {
+//                 status = "qualified"; 
+//             } else if (isExpired) {
+//                 status = "failed"; 
+//             }
 
-            // ==========================================
-            // 🔥 REAL ACHIEVED DATE LOGIC
-            // ==========================================
-            let finalAchievedDate = user.salaryQualifiedDate || null;
+//             // ==========================================
+//             // 🔥 REAL ACHIEVED DATE LOGIC
+//             // ==========================================
+//             let finalAchievedDate = user.salaryQualifiedDate || null;
             
-            // Agar DB me date nahi hai aur user qualified hai, 
-            // toh team ke aakhri topup date ko uski "Achieved Date" manenge!
-            if (!finalAchievedDate && status === "qualified" && latestContributoryTime > 0) {
-                finalAchievedDate = new Date(latestContributoryTime);
-            }
+//             // Agar DB me date nahi hai aur user qualified hai, 
+//             // toh team ke aakhri topup date ko uski "Achieved Date" manenge!
+//             if (!finalAchievedDate && status === "qualified" && latestContributoryTime > 0) {
+//                 finalAchievedDate = new Date(latestContributoryTime);
+//             }
 
-            // Report mein data daalo
-            reportData.push({
-                userId: user.userId,
-                name: user.name || "User",
-                topUpAmount: user.topUpAmount,
-                topUpDate: user.topUpDate,
-                l1Count: qualifiedL1Count,
-                l2Count: qualifiedL2Count,
-                l1List: l1UsersList, 
-                l2List: l2UsersList, 
-                status: status,
-                salaryMonthsPaid: user.salaryMonthsPaid || 0,
-                timeLeftDays: timeLeftMs > 0 ? (timeLeftMs / (1000 * 60 * 60 * 24)).toFixed(1) : 0,
+//             // Report mein data daalo
+//             reportData.push({
+//                 userId: user.userId,
+//                 name: user.name || "User",
+//                 topUpAmount: user.topUpAmount,
+//                 topUpDate: user.topUpDate,
+//                 l1Count: qualifiedL1Count,
+//                 l2Count: qualifiedL2Count,
+//                 l1List: l1UsersList, 
+//                 l2List: l2UsersList, 
+//                 status: status,
+//                 salaryMonthsPaid: user.salaryMonthsPaid || 0,
+//                 timeLeftDays: timeLeftMs > 0 ? (timeLeftMs / (1000 * 60 * 60 * 24)).toFixed(1) : 0,
                 
-                // Last Claim wahi purana chalega jo database me save hai
-                lastClaimDate: lastClaimMap.get(String(user.userId)) || null,
-                achievedDate: finalAchievedDate 
-            });
-        }
+//                 // Last Claim wahi purana chalega jo database me save hai
+//                 lastClaimDate: lastClaimMap.get(String(user.userId)) || null,
+//                 achievedDate: finalAchievedDate 
+//             });
+//         }
 
-        // Sorting Logic
-        reportData.sort((a, b) => {
-            if (a.status === 'qualified' && b.status !== 'qualified') return -1;
-            if (a.status !== 'qualified' && b.status === 'qualified') return 1;
-            return (b.l1Count + b.l2Count) - (a.l1Count + a.l2Count);
-        });
+//         // Sorting Logic
+//         reportData.sort((a, b) => {
+//             if (a.status === 'qualified' && b.status !== 'qualified') return -1;
+//             if (a.status !== 'qualified' && b.status === 'qualified') return 1;
+//             return (b.l1Count + b.l2Count) - (a.l1Count + a.l2Count);
+//         });
 
-        res.json({ success: true, data: reportData });
+//         res.json({ success: true, data: reportData });
 
-    } catch (error) {
-        console.error("Admin Monthly Salary Progress Error:", error);
-        res.status(500).json({ success: false, message: "Server error" });
-    }
-});
+//     } catch (error) {
+//         console.error("Admin Monthly Salary Progress Error:", error);
+//         res.status(500).json({ success: false, message: "Server error" });
+//     }
+// });
+
+
+
 
 
  const PackageActivation = require('../models/PackageActivation');
+
+
+
+ router.get('/monthly-salary-admin-report', verifyAdmin, async (req, res) => {
+  try {
+    // A. Actual salary payout transactions
+    const salaryTransactions = await Transaction.aggregate([
+      {
+        $match: {
+          type: 'daily_salary',
+          status: 'success'
+        }
+      },
+      {
+        $sort: { date: 1 }
+      },
+      {
+        $group: {
+          _id: '$userId',
+          totalPaid: { $sum: '$amount' },
+          payoutCount: { $sum: 1 },
+          firstPaidDate: { $first: '$date' },
+          lastPaidDate: { $last: '$date' },
+          payouts: {
+            $push: {
+              date: '$date',
+              amount: '$amount',
+              description: '$description'
+            }
+          }
+        }
+      }
+    ]);
+
+    const payoutMap = new Map(
+      salaryTransactions.map(item => [
+        String(item._id),
+        item
+      ])
+    );
+
+    // B. User salary details
+    const allUsers = await User.find({})
+      .select(
+        'userId name walletBalance salaryStatus salaryQualifiedBusiness salaryDailyAmount salaryDaysPaid salaryTotalIncome salaryPayoutStartAt salaryLastPaidDate'
+      )
+      .lean();
+
+    // C. Report
+    const reportData = allUsers.map(user => {
+      const userId = String(user.userId || '');
+      const payout = payoutMap.get(userId);
+
+      const actualPaid = Number(payout?.totalPaid || 0);
+      const payoutCount = Number(payout?.payoutCount || 0);
+
+      return {
+        userId,
+        name: user.name || 'User',
+
+        // Qualification and locked slab
+        status: user.salaryStatus || 'not_started',
+        directBusiness: Number(user.salaryQualifiedBusiness || 0),
+        dailySalary: Number(user.salaryDailyAmount || 0),
+
+        // Payout schedule
+        payoutStartAt: user.salaryPayoutStartAt || null,
+        salaryDaysPaid: Number(user.salaryDaysPaid || 0),
+        remainingDays: Math.max(
+          0,
+          90 - Number(user.salaryDaysPaid || 0)
+        ),
+
+        // Actual paid amounts from successful transactions
+        totalSalaryPaid: Number(actualPaid.toFixed(2)),
+        payoutCount,
+
+        // DB value for comparison
+        salaryTotalIncome: Number(user.salaryTotalIncome || 0),
+
+        // Wallet's current balance (not salary-only balance)
+        walletBalance: Number(user.walletBalance || 0),
+
+        firstPaidDate: payout?.firstPaidDate || null,
+        lastPaidDate: payout?.lastPaidDate || null,
+
+        // Individual salary credit history
+        payoutHistory: payout?.payouts || []
+      };
+    });
+
+    // Qualified first, then users who have actually received salary
+    reportData.sort((a, b) => {
+      if (b.totalSalaryPaid !== a.totalSalaryPaid) {
+        return b.totalSalaryPaid - a.totalSalaryPaid;
+      }
+
+      return b.directBusiness - a.directBusiness;
+    });
+
+    const totals = reportData.reduce((acc, user) => {
+      acc.users += 1;
+      acc.totalPaid += user.totalSalaryPaid;
+      acc.totalPayouts += user.payoutCount;
+
+      if (user.status === 'qualified') acc.qualified += 1;
+      if (user.status === 'completed') acc.completed += 1;
+
+      return acc;
+    }, {
+      users: 0,
+      qualified: 0,
+      completed: 0,
+      totalPaid: 0,
+      totalPayouts: 0
+    });
+
+    res.json({
+      success: true,
+      totals: {
+        ...totals,
+        totalPaid: Number(totals.totalPaid.toFixed(2))
+      },
+      data: reportData
+    });
+
+  } catch (error) {
+    console.error('Admin Daily Salary Report Error:', error);
+
+    res.status(500).json({
+      success: false,
+      message: 'Server error while fetching daily salary report'
+    });
+  }
+});
 
  router.get('/monthly-salary-claims-report', verifyAdmin, async (req, res) => {
     try {
