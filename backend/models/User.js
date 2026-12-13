@@ -198,6 +198,11 @@ const userSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  autoCompoundV2PayoutKeys: {
+    type: [String],
+    default: []
+},
+
 
   rewardIncome: {
     type: Number,
