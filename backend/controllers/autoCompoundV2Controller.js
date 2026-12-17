@@ -7,6 +7,7 @@ const User = require('../models/User');
 const PackageActivation = require('../models/PackageActivation');
 const Transaction = require('../models/Transaction');
 const GwTokenReward = require('../models/GwTokenReward');
+const FreePackage = require('../models/FreePackage');
 
 const roundMoney = (value) =>
   Math.round((Number(value) + Number.EPSILON) * 100) / 100;
@@ -47,8 +48,19 @@ const checkIsActive = async (userId) => {
     status: 'active'
   });
 
-  return Boolean(normalPackage || compoundPackage);
-};
+  const freePackage = await FreePackage.exists({
+  userId,
+  status: 'active',
+  eligibilityVerified: true
+});
+
+return Boolean(
+  normalPackage ||
+  compoundPackage ||
+  freePackage
+);
+
+ };
 
 // ======================================
 // CREATE INCOME TRANSACTION

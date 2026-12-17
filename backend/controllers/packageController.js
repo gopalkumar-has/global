@@ -4,6 +4,7 @@ const PackageActivation = require('../models/PackageActivation');
 const Transaction = require('../models/Transaction');
 const AutoCompoundV2 = require('../models/AutoCompoundV2');
 const GwTokenReward = require('../models/GwTokenReward');
+const FreePackage = require('../models/FreePackage');
 
 
 
@@ -265,8 +266,19 @@ console.log(
                         status: { $in: ['active', 'distribution'] }
                     });
 
-                    return Boolean(hasNormalActive || hasCompoundV2Active);
-                };
+                    const hasFreeActive = await FreePackage.exists({
+  userId: userIdToCheck,
+  status: 'active',
+  eligibilityVerified: true
+});
+
+return Boolean(
+  hasNormalActive ||
+  hasCompoundV2Active ||
+  hasFreeActive
+);
+
+                 };
 
                 // ==========================================
                 // DIRECT INCOME - 10%

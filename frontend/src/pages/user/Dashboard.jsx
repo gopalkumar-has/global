@@ -699,6 +699,7 @@ import QuickActions from "../../components/dashboard/QuickActions";
 import TotalEarningBox from "../../components/dashboard/TotalEarningBox";
 import GwTokenBalance from "../../components/dashboard/GwTokenBalance";
 import LivePackageStatsBox from "../../components/dashboard/LivePackageStatsBox";
+import FreeOfferCard from "../../components/FreeOfferCard";
 import GlobalTotalInvestmentBox from
   "../../components/dashboard/GlobalTotalInvestmentBox";
 
@@ -851,6 +852,9 @@ const Dashboard = ({ setModalState }) => {
 </div>
 
         </header>
+
+
+<FreeOfferCard />
 
          <section className="grid min-w-0 gap-3 xl:grid-cols-2">
           <div className="min-w-0 overflow-hidden border border-[#b99348]/20 bg-[linear-gradient(135deg,rgba(36,29,17,.62),rgba(12,12,11,.94)_65%)] p-2.5 sm:p-3">

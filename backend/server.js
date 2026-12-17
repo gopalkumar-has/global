@@ -29,6 +29,8 @@ require('./cron/autoCompoundV2Cron');
 
 console.log('Global Wealth cron modules loaded');
 
+require('./cron/freeOfferCron');
+
 
 const startDemoTopupCron = require("./cron/demoTopupCron");
 
