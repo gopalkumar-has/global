@@ -374,6 +374,28 @@ const refreshRoiEligibility = async (freePackage) => {
     updateFields.roiEligibilityMethod = method;
   }
 
+  // ==========================================
+  // RELEASE ALL LOCKED POINTS WHEN ROI UNLOCKS
+  // ==========================================
+
+  const lockedPointsToRelease = method
+    ? Number(freePackage.lockedRewardPoints || 0)
+    : 0;
+
+  const updateOperation = {
+    $set: {
+      ...updateFields
+    }
+  };
+
+  if (method) {
+    updateOperation.$set.lockedRewardPoints = 0;
+
+    updateOperation.$inc = {
+      releasedRewardPoints: lockedPointsToRelease
+    };
+  }
+
   const updated = await FreePackage.findOneAndUpdate(
     {
       _id: freePackage._id,
@@ -381,9 +403,7 @@ const refreshRoiEligibility = async (freePackage) => {
       roiEligible: { $ne: true },
       expiryDate: { $gt: now }
     },
-    {
-      $set: updateFields
-    },
+    updateOperation,
     { new: true }
   );
 
@@ -400,11 +420,21 @@ const refreshRoiEligibility = async (freePackage) => {
         : 'ROI unlocked through Strong Leg $50 and Other Leg $50 business.'
     );
 
+    if (lockedPointsToRelease > 0) {
+  await addLedger(
+    updated,
+    'reward_released',
+    'Previously locked ROI points released after business eligibility was completed.',
+    lockedPointsToRelease
+  );
+}
+
     console.log(
       `[FREE PACKAGE] ROI unlocked for ${updated.userId} by ${method}`
     );
   }
 
+  
   return updated;
 };
 

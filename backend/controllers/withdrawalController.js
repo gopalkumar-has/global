@@ -5,6 +5,7 @@ const Transaction = require('../models/Transaction');
 const Withdrawal = require('../models/Withdrawal');
 const PackageActivation = require('../models/PackageActivation');
 const AutoCompoundV2 = require('../models/AutoCompoundV2');
+const FreePackage = require('../models/FreePackage');
 
 // ==========================================
 // CONFIGURATION
@@ -12,7 +13,7 @@ const AutoCompoundV2 = require('../models/AutoCompoundV2');
 const MIN_WITHDRAWAL = 2;
 const WITHDRAWAL_FEE_PERCENT = 10;
 
-const WITHDRAWAL_START_HOUR = 9;
+const WITHDRAWAL_START_HOUR = 0;
 const WITHDRAWAL_END_HOUR = 12;
 
 const roundMoney = (value) =>
@@ -127,25 +128,68 @@ const getActivePackageInfo = async (userId) => {
 // ==========================================
 // VALIDATE INCOME DETAILS
 // ==========================================
+// const getIncomeDetails = (details) => {
+//     const direct = Number(details?.direct ?? 0);
+//     const level = Number(details?.level ?? 0);
+//     const levelRoi = Number(details?.levelRoi ?? 0);
+//     const roi = Number(details?.roi ?? 0);
+
+//     if (
+//         !Number.isFinite(direct) ||
+//         !Number.isFinite(level) ||
+//         !Number.isFinite(levelRoi) ||
+//         !Number.isFinite(roi)
+//     ) {
+//         return {
+//             valid: false,
+//             message: 'Invalid income amount.'
+//         };
+//     }
+
+//     if (direct < 0 || level < 0 || levelRoi < 0 || roi < 0) {
+//         return {
+//             valid: false,
+//             message: 'Negative amounts are not allowed.'
+//         };
+//     }
+
+//     return {
+//         valid: true,
+//         direct: roundMoney(direct),
+//         level: roundMoney(level),
+//         levelRoi: roundMoney(levelRoi),
+//         roi: roundMoney(roi),
+//         total: roundMoney(direct + level + levelRoi + roi)
+//     };
+// };
+
 const getIncomeDetails = (details) => {
     const direct = Number(details?.direct ?? 0);
     const level = Number(details?.level ?? 0);
     const levelRoi = Number(details?.levelRoi ?? 0);
     const roi = Number(details?.roi ?? 0);
 
-    if (
-        !Number.isFinite(direct) ||
-        !Number.isFinite(level) ||
-        !Number.isFinite(levelRoi) ||
-        !Number.isFinite(roi)
-    ) {
+    // Only RELEASED Free Package points are withdrawable.
+    const freePackageReleased = Number(
+        details?.freePackageReleased ?? 0
+    );
+
+    const values = [
+        direct,
+        level,
+        levelRoi,
+        roi,
+        freePackageReleased
+    ];
+
+    if (!values.every(Number.isFinite)) {
         return {
             valid: false,
             message: 'Invalid income amount.'
         };
     }
 
-    if (direct < 0 || level < 0 || levelRoi < 0 || roi < 0) {
+    if (values.some(value => value < 0)) {
         return {
             valid: false,
             message: 'Negative amounts are not allowed.'
@@ -158,7 +202,11 @@ const getIncomeDetails = (details) => {
         level: roundMoney(level),
         levelRoi: roundMoney(levelRoi),
         roi: roundMoney(roi),
-        total: roundMoney(direct + level + levelRoi + roi)
+        freePackageReleased: roundMoney(freePackageReleased),
+
+        total: roundMoney(
+            direct + level + levelRoi + roi + freePackageReleased
+        )
     };
 };
 
@@ -206,6 +254,43 @@ const refundIncomeBalances = async (userId, income) => {
     );
 };
 
+// Deduct ONLY released Free Package reward points.
+const deductFreePackageReleasedPoints = async (userId, amount) => {
+    if (amount <= 0) return true;
+
+    const updated = await FreePackage.findOneAndUpdate(
+        {
+            userId: String(userId),
+            releasedRewardPoints: { $gte: amount }
+        },
+        {
+            $inc: {
+                releasedRewardPoints: -amount
+            }
+        },
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    return !!updated;
+};
+
+// Refund released points if withdrawal record creation fails.
+const refundFreePackageReleasedPoints = async (userId, amount) => {
+    if (amount <= 0) return;
+
+    await FreePackage.updateOne(
+        { userId: String(userId) },
+        {
+            $inc: {
+                releasedRewardPoints: amount
+            }
+        }
+    );
+};
+
 // ==========================================
 // WITHDRAW FUNDS
 // ==========================================
@@ -213,6 +298,7 @@ exports.withdrawFunds = async (req, res) => {
     let userId = null;
     let deductedIncome = null;
     let withdrawalRecordsCreated = false;
+    let deductedFreePackageReleased = 0;
 
     try {
         userId = String(req.user?.userId || '').trim();
@@ -342,17 +428,26 @@ if (
             });
         }
 
-        if (
-            income.direct > Number(user.directIncome || 0) ||
-            income.level > Number(user.levelIncome || 0) ||
-            income.levelRoi > Number(user.levelRoiIncome || 0) ||
-            income.roi > Number(user.roiIncome || 0)
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: 'Insufficient balance in one or more income wallets.'
-            });
-        }
+        const freePackageInfo = await FreePackage.findOne({ userId })
+    .select('releasedRewardPoints')
+    .lean();
+
+const availableReleasedPoints = Number(
+    freePackageInfo?.releasedRewardPoints || 0
+);
+
+    if (
+    income.direct > Number(user.directIncome || 0) ||
+    income.level > Number(user.levelIncome || 0) ||
+    income.levelRoi > Number(user.levelRoiIncome || 0) ||
+    income.roi > Number(user.roiIncome || 0) ||
+    income.freePackageReleased > availableReleasedPoints
+) {
+    return res.status(400).json({
+        success: false,
+        message: 'Insufficient balance in one or more income wallets.'
+    });
+}
 
  
         const alreadyWithdrawn = await Transaction.exists({
@@ -381,6 +476,25 @@ if (
         }
 
         deductedIncome = income;
+        if (income.freePackageReleased > 0) {
+    const releasedDeducted =
+        await deductFreePackageReleasedPoints(
+            userId,
+            income.freePackageReleased
+        );
+
+    if (!releasedDeducted) {
+        await refundIncomeBalances(userId, income);
+        deductedIncome = null;
+
+        return res.status(400).json({
+            success: false,
+            message: 'Released Free Package balance changed. Please refresh and try again.'
+        });
+    }
+
+    deductedFreePackageReleased = income.freePackageReleased;
+}
 
         const feeAmount = roundMoney(
     (reqAmount * WITHDRAWAL_FEE_PERCENT) / 100
@@ -406,7 +520,7 @@ const netAmount = roundMoney(reqAmount - feeAmount);
             amount: reqAmount,
             status: 'pending',
             description:
-                `Withdrawal Req: Direct $${income.direct}, Level $${income.level}, Level ROI $${income.levelRoi}, ROI $${income.roi}. Expected Credit: ${formattedCreditDate}`,
+`Withdrawal Req: Direct $${income.direct}, Level $${income.level}, Level ROI $${income.levelRoi}, ROI $${income.roi}, Free Package Released ROI $${income.freePackageReleased}. Expected Credit: ${formattedCreditDate}`,
             date: new Date()
         });
 
@@ -416,6 +530,9 @@ const netAmount = roundMoney(reqAmount - feeAmount);
         if (income.level > 0) sources.push('Level');
         if (income.levelRoi > 0) sources.push('Level ROI');
         if (income.roi > 0) sources.push('ROI');
+        if (income.freePackageReleased > 0) {
+    sources.push('Free Package Released ROI');
+}
 
         await Withdrawal.create({
             userId,
@@ -461,6 +578,24 @@ const netAmount = roundMoney(reqAmount - feeAmount);
                 );
             }
         }
+
+        if (
+    userId &&
+    deductedFreePackageReleased > 0 &&
+    !withdrawalRecordsCreated
+) {
+    try {
+        await refundFreePackageReleasedPoints(
+            userId,
+            deductedFreePackageReleased
+        );
+    } catch (refundError) {
+        console.error(
+            'CRITICAL: Free Package released points refund failed:',
+            refundError
+        );
+    }
+}
 
         return res.status(500).json({
             success: false,
@@ -596,18 +731,25 @@ if (
             });
         }
 
-        if (
-            income.direct > Number(user.directIncome || 0) ||
-            income.level > Number(user.levelIncome || 0) ||
-            income.levelRoi > Number(user.levelRoiIncome || 0) ||
-            income.roi > Number(user.roiIncome || 0)
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: 'Insufficient balance in one or more income wallets.'
-            });
-        }
+        const freePackageInfo = await FreePackage.findOne({ userId })
+    .select('releasedRewardPoints')
+    .lean();
 
+const availableReleasedPoints = Number(
+    freePackageInfo?.releasedRewardPoints || 0
+);
+       if (
+    income.direct > Number(user.directIncome || 0) ||
+    income.level > Number(user.levelIncome || 0) ||
+    income.levelRoi > Number(user.levelRoiIncome || 0) ||
+    income.roi > Number(user.roiIncome || 0) ||
+    income.freePackageReleased > availableReleasedPoints
+) {
+    return res.status(400).json({
+        success: false,
+        message: 'Insufficient balance in one or more income wallets.'
+    });
+}
         const updatedUser = await deductIncomeBalances(
             userId,
             income
@@ -621,6 +763,25 @@ if (
         }
 
         deductedIncome = income;
+        if (income.freePackageReleased > 0) {
+    const releasedDeducted =
+        await deductFreePackageReleasedPoints(
+            userId,
+            income.freePackageReleased
+        );
+
+    if (!releasedDeducted) {
+        await refundIncomeBalances(userId, income);
+        deductedIncome = null;
+
+        return res.status(400).json({
+            success: false,
+            message: 'Released Free Package balance changed. Please refresh and try again.'
+        });
+    }
+
+    deductedFreePackageReleased = income.freePackageReleased;
+}
 
         const creditedUser = await User.findOneAndUpdate(
             {
@@ -696,6 +857,24 @@ if (
                 );
             }
         }
+
+        if (
+    userId &&
+    deductedFreePackageReleased > 0 &&
+    !withdrawalRecordsCreated
+) {
+    try {
+        await refundFreePackageReleasedPoints(
+            userId,
+            deductedFreePackageReleased
+        );
+    } catch (refundError) {
+        console.error(
+            'CRITICAL: Free Package released points refund failed:',
+            refundError
+        );
+    }
+}
 
         return res.status(500).json({
             success: false,
@@ -781,6 +960,18 @@ exports.getWalletInfo = async (req, res) => {
 
         const user = await User.findOne({ userId }).lean();
 
+        const freePackageInfo = await FreePackage.findOne({ userId })
+  .select('releasedRewardPoints lockedRewardPoints')
+  .lean();
+
+const freePackageReleasedPoints = Number(
+  freePackageInfo?.releasedRewardPoints || 0
+);
+
+const freePackageLockedPoints = Number(
+  freePackageInfo?.lockedRewardPoints || 0
+);
+
         if (!user) {
             return res.status(404).json({
                 success: false,
@@ -796,9 +987,13 @@ exports.getWalletInfo = async (req, res) => {
         const roiIncome = Number(user.roiIncome || 0);
         const levelRoiIncome = Number(user.levelRoiIncome || 0);
 
-        const availableBalance = roundMoney(
-            directIncome + levelIncome + levelRoiIncome + roiIncome
-        );
+      const availableBalance = roundMoney(
+    directIncome +
+    levelIncome +
+    levelRoiIncome +
+    roiIncome +
+    freePackageReleasedPoints
+);
 
         const totalIncome = roundMoney(
             directIncome + levelIncome + roiIncome + levelRoiIncome
@@ -838,8 +1033,11 @@ exports.getWalletInfo = async (req, res) => {
             walletBalance: Number(user.walletBalance || 0),
             walletAddress: user.walletAddress || null,
 
+            freePackageReleasedPoints,
+freePackageLockedPoints,
+
             // Daily withdrawal limit
-            dailyWithdrawalLimit
+            dailyWithdrawalLimit,
         });
 
     } catch (error) {
