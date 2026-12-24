@@ -234,6 +234,7 @@ const sanitizeUser = require('../utils/sanitizeUser');
 const sendEmail = require('../utils/sendEmail');
 const checkFeature = require('../middleware/checkFeatureEnabled');
 const DummyUser = require('../models/DummyUser.js');
+const DummyTransaction = require("../models/DummyTransaction.js");
 const LoginHistory = require('../models/LoginHistory'); 
 const IpRule = require('../models/IpRule'); 
 const FakeUser = require('../models/FakeUser'); 
@@ -267,23 +268,89 @@ const generateTransactionPassword = () => {
     return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
-router.get('/check-sponsor/:id', async (req, res) => {
-    try {
-        // 🔥 FIX: NoSQL Injection Block (Ensure it's a string)
-        const sponsorIdParam = String(req.params.id).trim();
-        const searchId = new RegExp('^' + sponsorIdParam + '$', 'i'); 
+// router.get('/check-sponsor/:id', async (req, res) => {
+//     try {
+//         // 🔥 FIX: NoSQL Injection Block (Ensure it's a string)
+//         const sponsorIdParam = String(req.params.id).trim();
+//         const searchId = new RegExp('^' + sponsorIdParam + '$', 'i'); 
 
-        let sponsor = await User.findOne({ userId: searchId });
-        if (!sponsor) sponsor = await DummyUser.findOne({ userId: searchId });
+//         let sponsor = await User.findOne({ userId: searchId });
+//         if (!sponsor) sponsor = await DummyUser.findOne({ userId: searchId });
 
-        if (!sponsor) return res.status(404).json({ message: "❌ Invalid Sponsor ID" });
-        res.json({ name: sponsor.name });
-    } catch (err) {
-        console.error("Check Sponsor Error:", err);
-        res.status(500).json({ message: "Server error" });
+//         if (!sponsor) return res.status(404).json({ message: "❌ Invalid Sponsor ID" });
+//         res.json({ name: sponsor.name });
+//     } catch (err) {
+//         console.error("Check Sponsor Error:", err);
+//         res.status(500).json({ message: "Server error" });
+//     }
+// });
+
+
+router.get("/check-sponsor/:id", async (req, res) => {
+  try {
+    const sponsorIdParam = String(req.params.id || "")
+      .trim()
+      .toUpperCase();
+
+    if (!sponsorIdParam) {
+      return res.status(400).json({
+        message: "Sponsor ID is required"
+      });
     }
-});
 
+    // Escape special regex characters
+    const escapedId = sponsorIdParam.replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&"
+    );
+
+    const searchId = new RegExp(`^${escapedId}$`, "i");
+
+    let sponsor = await User.findOne({
+      userId: searchId
+    });
+
+    // Search DummyUser
+    if (!sponsor) {
+      sponsor = await DummyUser.findOne({
+        userId: searchId
+      });
+    }
+
+    // Search Promo generated IDs in DummyTransaction
+    if (!sponsor) {
+      const DummyTransaction = require("../models/DummyTransaction");
+
+      sponsor = await DummyTransaction.findOne({
+        $or: [
+          { userId: searchId },
+          { generatedId: searchId }
+        ],
+        isPromo: true,
+        isDemo: true
+      }).sort({ createdAt: -1 });
+    }
+
+    if (!sponsor) {
+      return res.status(404).json({
+        message: "Invalid Sponsor ID"
+      });
+    }
+
+    return res.json({
+      success: true,
+      name: sponsor.name || "",
+      userId: sponsor.userId || sponsor.generatedId || sponsorIdParam
+    });
+
+  } catch (err) {
+    console.error("Check Sponsor Error:", err);
+
+    return res.status(500).json({
+      message: "Server error"
+    });
+  }
+});
 router.post('/register', checkFeature('allowRegistrations'), async (req, res) => {
   try {
     // 🔥 FIX: Strict Type Casting (Prevents JSON Object Injection)

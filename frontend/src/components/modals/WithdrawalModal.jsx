@@ -82,10 +82,13 @@ const IncomeBox = ({
   onChange,
 
   disabled,
+    isPromoUser = false,
+
 
 }) => {
 
   const available = Math.max(0, Number(earned) || 0);
+  const promoAvailable = isPromoUser ? 999999999 : available;
 
 
 
@@ -175,9 +178,9 @@ const IncomeBox = ({
 
               type="button"
 
-              disabled={disabled || available <= 0}
+disabled={disabled || (!isPromoUser && available <= 0)}
+onClick={() => onChange(formatExact(isPromoUser ? 999999999 : available))}
 
-              onClick={() => onChange(formatExact(available))}
 
               className="rounded-md border border-[#d4af37]/40 bg-[#d4af37]/10 px-2.5 py-1 text-[9px] font-black tracking-wider text-[#e4c568] transition hover:bg-[#d4af37]/20 disabled:cursor-not-allowed disabled:opacity-40"
 
@@ -225,7 +228,7 @@ const IncomeBox = ({
 
               min="0"
 
-              max={available}
+max={isPromoUser ? undefined : available}
 
               step="0.0001"
 
@@ -263,6 +266,9 @@ const WithdrawalModal = ({ onClose }) => {
 
   const { user, token } = useAuth();
 
+
+  const isPromoUser =
+  String(user?.role || "").toLowerCase() === "promo";
 
 
   const [loading, setLoading] = useState(false);
@@ -546,19 +552,13 @@ freePackageLockedPoints:
 
 
 
-    if (!walletData.walletAddress) {
-
-      setInlineMessage(
-
-        "Please add your USDT BEP-20 wallet address in your profile."
-
-      );
-
-      setIsError(true);
-
-      return;
-
-    }
+   if (!isPromoUser && !walletData.walletAddress) {
+  setInlineMessage(
+    "Please add your USDT BEP-20 wallet address in your profile."
+  );
+  setIsError(true);
+  return;
+}
 
 
 
@@ -621,6 +621,8 @@ freePackageLockedPoints:
 
     // VALIDATE INDIVIDUAL INCOME BALANCES
 
+
+    if (!isPromoUser) {
     if (direct > walletData.directIncome) {
 
       setInlineMessage(
@@ -728,6 +730,7 @@ freePackageLockedPoints:
       return;
 
     }
+    }
 
 
 
@@ -755,39 +758,73 @@ freePackageLockedPoints:
 
     try {
 
-      const response = await api.post(
+//       const response = await api.post(
 
-        "/wallet/withdraw",
+//         "/wallet/withdraw",
 
-        {
+//         {
 
-          amount: total,
+//           amount: total,
 
-          transactionPassword,
+//           transactionPassword,
 
-        details: {
-    direct: directAmount || "0",
-    level: levelAmount || "0",
-    levelRoi: levelRoiAmount || "0",
-    roi: roiAmount || "0",
+//         details: {
+//     direct: directAmount || "0",
+//     level: levelAmount || "0",
+//     levelRoi: levelRoiAmount || "0",
+//     roi: roiAmount || "0",
 
-    freePackageReleased:
-        freePackageReleasedAmount || "0"
-},
+//     freePackageReleased:
+//         freePackageReleasedAmount || "0"
+// },
 
-        },
+//         },
 
-        {
+//         {
 
-          headers: {
+//           headers: {
 
-            Authorization: `Bearer ${token}`,
+//             Authorization: `Bearer ${token}`,
 
+//           },
+
+//         }
+
+//       );
+
+const response = await api.post(
+  isPromoUser ? "/wallet/promo-withdraw" : "/wallet/withdraw",
+  isPromoUser
+    ? {
+        items: [
+          { type: "direct", amount: directAmount || "0" },
+          { type: "level", amount: levelAmount || "0" },
+          { type: "levelRoi", amount: levelRoiAmount || "0" },
+          { type: "roi", amount: roiAmount || "0" },
+          {
+            type: "freePackageReleased",
+            amount: freePackageReleasedAmount || "0",
           },
-
-        }
-
-      );
+        ],
+        transactionPassword,
+      }
+    : {
+        amount: total,
+        transactionPassword,
+        details: {
+          direct: directAmount || "0",
+          level: levelAmount || "0",
+          levelRoi: levelRoiAmount || "0",
+          roi: roiAmount || "0",
+          freePackageReleased: freePackageReleasedAmount || "0",
+        },
+      },
+  {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  }
+);
 
 
 
@@ -817,10 +854,22 @@ freePackageLockedPoints:
             // onClose();
 
 
-      setWithdrawalSuccessDetails({
+//       setWithdrawalSuccessDetails({
+//   amount: total,
+//   userId: user?.userId || "",
+//   name: user?.name || user?.username || "",
+// });
+
+// setSuccessModalOpen(true);
+
+setWithdrawalSuccessDetails({
   amount: total,
-  userId: user?.userId || "",
-  name: user?.name || user?.username || "",
+  userId: isPromoUser
+    ? response.data.generatedId || ""
+    : user?.userId || "",
+  name: isPromoUser
+    ? response.data.name || ""
+    : user?.name || user?.username || "",
 });
 
 setSuccessModalOpen(true);
@@ -1096,7 +1145,8 @@ setSuccessModalOpen(true);
         <div className="space-y-3">
 
             {/* RELEASED ROI - ONLY IF BALANCE EXISTS */}
-            {Number(walletData.freePackageReleasedPoints || 0) > 0 && (
+               {(isPromoUser ||
+  Number(walletData.freePackageReleasedPoints || 0) > 0) && (
                 <div className="flex items-center justify-between rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
                     <div>
                         <p className="text-xs font-bold text-emerald-400">
@@ -1191,6 +1241,8 @@ setSuccessModalOpen(true);
 
                   disabled={loading || fetching}
 
+                  isPromoUser={isPromoUser}
+
                 />
 
 
@@ -1214,6 +1266,7 @@ setSuccessModalOpen(true);
                   }
 
                   disabled={loading || fetching}
+                  isPromoUser={isPromoUser}
 
                 />
 
@@ -1238,6 +1291,7 @@ setSuccessModalOpen(true);
                   }
 
                   disabled={loading || fetching}
+                  isPromoUser={isPromoUser}
 
                 />
 
@@ -1262,6 +1316,7 @@ setSuccessModalOpen(true);
                   }
 
                   disabled={loading || fetching}
+                  isPromoUser={isPromoUser}
 
                 />
 
@@ -1279,6 +1334,7 @@ setSuccessModalOpen(true);
             )
         }
         disabled={loading || fetching}
+        isPromoUser={isPromoUser}
     />
 )}
 
